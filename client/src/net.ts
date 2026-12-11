@@ -6,6 +6,8 @@ export type NetHandlers = {
   onToast: (message: string) => void;
   onError: (message: string) => void;
   onClose: () => void;
+  /** Fired once when join cannot complete (timeout, error, or early close). */
+  onJoinFailed: (reason: string) => void;
 };
 
 export function wsUrl() {
@@ -30,24 +32,71 @@ export function hasConfiguredWsUrl() {
 export class NestlockSocket {
   private ws: WebSocket | null = null;
   private handlers: NetHandlers;
+  private joined = false;
+  private failed = false;
+  private timer: number | null = null;
 
   constructor(handlers: NetHandlers) {
     this.handlers = handlers;
   }
 
-  connect(name: string) {
-    this.ws = new WebSocket(wsUrl());
-    this.ws.onopen = () => {
+  connect(name: string, timeoutMs = 2500) {
+    const url = wsUrl();
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(url);
+    } catch (err) {
+      this.fail(`WebSocket blocked (${url})`);
+      return;
+    }
+    this.ws = ws;
+
+    this.timer = window.setTimeout(() => {
+      if (!this.joined) {
+        this.fail(`No game server at ${url}`);
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    }, timeoutMs);
+
+    ws.onopen = () => {
       this.send({ type: "join", name });
     };
-    this.ws.onmessage = (ev) => {
+    ws.onmessage = (ev) => {
       const msg = JSON.parse(String(ev.data)) as ServerMessage;
-      if (msg.type === "welcome") this.handlers.onWelcome(msg.youId, msg.snapshot);
-      else if (msg.type === "state") this.handlers.onState(msg.snapshot);
+      if (msg.type === "welcome") {
+        this.joined = true;
+        this.clearTimer();
+        this.handlers.onWelcome(msg.youId, msg.snapshot);
+      } else if (msg.type === "state") this.handlers.onState(msg.snapshot);
       else if (msg.type === "toast") this.handlers.onToast(msg.message);
       else if (msg.type === "error") this.handlers.onError(msg.message);
     };
-    this.ws.onclose = () => this.handlers.onClose();
+    ws.onerror = () => {
+      if (!this.joined) this.fail(`WebSocket error (${url})`);
+    };
+    ws.onclose = () => {
+      this.clearTimer();
+      if (!this.joined) this.fail(`Disconnected before join (${url})`);
+      else this.handlers.onClose();
+    };
+  }
+
+  private fail(reason: string) {
+    if (this.failed || this.joined) return;
+    this.failed = true;
+    this.clearTimer();
+    this.handlers.onJoinFailed(reason);
+  }
+
+  private clearTimer() {
+    if (this.timer != null) {
+      window.clearTimeout(this.timer);
+      this.timer = null;
+    }
   }
 
   send(msg: ClientMessage) {
@@ -57,6 +106,9 @@ export class NestlockSocket {
   }
 
   close() {
+    this.clearTimer();
+    this.failed = true; // suppress late onJoinFailed after intentional teardown
     this.ws?.close();
+    this.ws = null;
   }
 }

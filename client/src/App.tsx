@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorldSnapshot } from "@nestlock/shared";
 import { CLUTCHES, MOBILITY_UPGRADES } from "@nestlock/shared";
 import { NestlockSocket, hasConfiguredWsUrl, wsUrl } from "./net";
+import { SoloArena } from "./solo";
 import { GameWorld } from "./world/GameWorld";
 import { useKeyboard } from "./useKeyboard";
 
@@ -13,6 +14,7 @@ const isLocalHost =
     window.location.hostname.endsWith(".local"));
 
 type Toast = { id: number; message: string };
+type PlayMode = "connecting" | "online" | "solo";
 
 export function App() {
   const [name, setName] = useState("");
@@ -21,7 +23,12 @@ export function App() {
   const [snap, setSnap] = useState<WorldSnapshot | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [status, setStatus] = useState("Ready");
+  const [mode, setMode] = useState<PlayMode>("connecting");
+  const [focusHint, setFocusHint] = useState(true);
   const socketRef = useRef<NestlockSocket | null>(null);
+  const soloRef = useRef<SoloArena | null>(null);
+  const modeRef = useRef<PlayMode>("connecting");
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const keys = useKeyboard(joined);
 
   const pushToast = (message: string) => {
@@ -31,24 +38,61 @@ export function App() {
   };
 
   useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
     if (!joined) return;
+
+    const startSolo = (reason: string) => {
+      if (modeRef.current === "online" || modeRef.current === "solo") return;
+      const arena = new SoloArena(name || "Runner");
+      soloRef.current = arena;
+      modeRef.current = "solo";
+      setMode("solo");
+      setYouId(arena.youId);
+      setSnap(arena.snapshot());
+      setStatus("Solo · offline");
+      pushToast("No game server — solo mode. WASD to move.");
+      pushToast(reason);
+      // Click-to-focus so keys bind immediately after boot form.
+      queueMicrotask(() => shellRef.current?.focus());
+    };
+
+    setMode("connecting");
+    modeRef.current = "connecting";
+    setStatus("Connecting…");
+    soloRef.current = null;
+
     const socket = new NestlockSocket({
       onWelcome: (id, snapshot) => {
+        soloRef.current = null;
+        modeRef.current = "online";
+        setMode("online");
         setYouId(id);
         setSnap(snapshot);
         setStatus("Connected");
+        queueMicrotask(() => shellRef.current?.focus());
       },
-      onState: (snapshot) => setSnap(snapshot),
+      onState: (snapshot) => {
+        if (modeRef.current === "online") setSnap(snapshot);
+      },
       onToast: pushToast,
       onError: (message) => {
         setStatus(message);
         pushToast(message);
       },
-      onClose: () => setStatus("Disconnected"),
+      onClose: () => {
+        if (modeRef.current === "online") setStatus("Disconnected");
+      },
+      onJoinFailed: (reason) => startSolo(reason),
     });
     socketRef.current = socket;
     socket.connect(name || "Runner");
-    return () => socket.close();
+    return () => {
+      socket.close();
+      socketRef.current = null;
+    };
   }, [joined, name]);
 
   useEffect(() => {
@@ -60,11 +104,21 @@ export function App() {
       if (keys.current.KeyS || keys.current.ArrowDown) dz += 1;
       if (keys.current.KeyA || keys.current.ArrowLeft) dx -= 1;
       if (keys.current.KeyD || keys.current.ArrowRight) dx += 1;
+      const sprint = Boolean(
+        keys.current.ShiftLeft || keys.current.ShiftRight,
+      );
+
+      if (modeRef.current === "solo" && soloRef.current) {
+        soloRef.current.setInput(dx, dz, sprint);
+        setSnap(soloRef.current.tick());
+        return;
+      }
+
       socketRef.current?.send({
         type: "input",
         dx,
         dz,
-        sprint: Boolean(keys.current.ShiftLeft || keys.current.ShiftRight),
+        sprint,
       });
     }, 50);
     return () => clearInterval(id);
@@ -76,10 +130,26 @@ export function App() {
       if (e.repeat) return;
       if (e.code === "KeyE" || e.code === "Space") {
         e.preventDefault();
+        if (modeRef.current === "solo") {
+          pushToast("Solo mode: banking / raids need a game server.");
+          return;
+        }
         socketRef.current?.send({ type: "interact" });
       }
-      if (e.code === "KeyF") socketRef.current?.send({ type: "upgrade" });
-      if (e.code === "KeyL") socketRef.current?.send({ type: "lock" });
+      if (e.code === "KeyF") {
+        if (modeRef.current === "solo") {
+          pushToast("Solo mode: upgrades need a game server.");
+          return;
+        }
+        socketRef.current?.send({ type: "upgrade" });
+      }
+      if (e.code === "KeyL") {
+        if (modeRef.current === "solo") {
+          pushToast("Solo mode: base lock needs a game server.");
+          return;
+        }
+        socketRef.current?.send({ type: "lock" });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -93,7 +163,8 @@ export function App() {
   const nextUpgrade = MOBILITY_UPGRADES.find(
     (u) => u.level === (me?.mobility ?? 0) + 1,
   );
-  const connected = status === "Connected";
+  const connected = mode === "online" && status === "Connected";
+  const solo = mode === "solo";
 
   if (!joined) {
     return (
@@ -119,7 +190,9 @@ export function App() {
           {!isLocalHost && !hasConfiguredWsUrl() && (
             <p className="boot-warn">
               No <code>VITE_WS_URL</code> on this build — multiplayer needs a
-              separate game server. Would try <code>{wsUrl()}</code>.
+              separate game server. If join fails you still get{" "}
+              <strong>solo movement</strong> (WASD). Would try{" "}
+              <code>{wsUrl()}</code>.
             </p>
           )}
           <label htmlFor="name">Callsign</label>
@@ -138,7 +211,16 @@ export function App() {
   }
 
   return (
-    <div className="game-shell">
+    <div
+      className="game-shell"
+      ref={shellRef}
+      tabIndex={0}
+      onPointerDown={() => {
+        shellRef.current?.focus();
+        setFocusHint(false);
+      }}
+      onFocus={() => setFocusHint(false)}
+    >
       <Canvas
         shadows
         dpr={[1, 1.75]}
@@ -148,7 +230,14 @@ export function App() {
         <GameWorld snapshot={snap} youId={youId} />
       </Canvas>
 
-      <div className="hud">
+      <div
+        className="hud"
+        data-testid="hud"
+        data-mode={mode}
+        data-player-x={me ? me.x.toFixed(2) : ""}
+        data-player-z={me ? me.z.toFixed(2) : ""}
+        data-status={status}
+      >
         <div className="hud-brand">
           <div className="hud-brand-mark" aria-hidden />
           <strong>Nestlock</strong>
@@ -160,6 +249,19 @@ export function App() {
             {status}
           </span>
         </div>
+
+        {solo && (
+          <div className="solo-banner" role="status">
+            Solo · offline — no game server. WASD / arrows move. Click the view
+            to focus keys. Multiplayer needs <code>VITE_WS_URL</code>.
+          </div>
+        )}
+
+        {focusHint && mode !== "connecting" && (
+          <div className="focus-hint" role="status">
+            Click the arena to capture keyboard
+          </div>
+        )}
 
         <div className="hud-top">
           <div className="hud-panel">
@@ -242,21 +344,39 @@ export function App() {
           <div className="actions">
             <button
               type="button"
-              onClick={() => socketRef.current?.send({ type: "interact" })}
+              onClick={() => {
+                if (solo) {
+                  pushToast("Solo mode: banking / raids need a game server.");
+                  return;
+                }
+                socketRef.current?.send({ type: "interact" });
+              }}
             >
               Grab / Bank
             </button>
             <button
               type="button"
               className="secondary"
-              onClick={() => socketRef.current?.send({ type: "upgrade" })}
+              onClick={() => {
+                if (solo) {
+                  pushToast("Solo mode: upgrades need a game server.");
+                  return;
+                }
+                socketRef.current?.send({ type: "upgrade" });
+              }}
             >
               Boots
             </button>
             <button
               type="button"
               className="secondary"
-              onClick={() => socketRef.current?.send({ type: "lock" })}
+              onClick={() => {
+                if (solo) {
+                  pushToast("Solo mode: base lock needs a game server.");
+                  return;
+                }
+                socketRef.current?.send({ type: "lock" });
+              }}
             >
               Lock
             </button>
