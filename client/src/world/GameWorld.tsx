@@ -1,7 +1,7 @@
-import { OrbitControls } from "@react-three/drei";
+import { OrbitControls, Sky, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
-import type { Group } from "three";
+import { useMemo, useRef } from "react";
+import type { Group, Mesh } from "three";
 import {
   CLUTCHES,
   ZONES,
@@ -11,29 +11,202 @@ import {
 } from "@nestlock/shared";
 import { FollowCamera } from "./FollowCamera";
 
+const ZONE_LOOK: Record<
+  string,
+  { ground: string; accent: string; prop: string; fog: string }
+> = {
+  meadow: {
+    ground: "#5f9a4e",
+    accent: "#8fd36a",
+    prop: "#3f6b34",
+    fog: "#a8c99a",
+  },
+  shore: {
+    ground: "#3d8ea8",
+    accent: "#7ec8d9",
+    prop: "#cbb896",
+    fog: "#9ec5d0",
+  },
+  peak: {
+    ground: "#8b6a4a",
+    accent: "#c4a882",
+    prop: "#5a4638",
+    fog: "#b9a890",
+  },
+};
+
+function hash(n: number) {
+  const x = Math.sin(n * 127.1) * 43758.5453;
+  return x - Math.floor(x);
+}
+
 function Ground() {
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 40]} receiveShadow>
-        <planeGeometry args={[70, 120]} />
-        <meshStandardMaterial color="#1f2d26" />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.04, 42]} receiveShadow>
+        <planeGeometry args={[90, 130]} />
+        <meshStandardMaterial color="#1a261f" roughness={1} />
       </mesh>
-      {/* Hub strip */}
+      {/* Hub plaza */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, -2]} receiveShadow>
-        <planeGeometry args={[52, 22]} />
-        <meshStandardMaterial color="#33463c" />
+        <planeGeometry args={[56, 24]} />
+        <meshStandardMaterial color="#3a4f42" roughness={0.9} />
       </mesh>
-      {ZONES.map((zone) => (
-        <mesh
-          key={zone.id}
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, 0.02, (zone.minZ + zone.maxZ) / 2]}
-          receiveShadow
-        >
-          <planeGeometry args={[zone.maxX - zone.minX, zone.maxZ - zone.minZ]} />
-          <meshStandardMaterial color={zone.color} transparent opacity={0.85} />
-        </mesh>
-      ))}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 6]} receiveShadow>
+        <circleGeometry args={[5.5, 32]} />
+        <meshStandardMaterial color="#465c4e" roughness={0.85} />
+      </mesh>
+      {/* Path toward zones */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 28]} receiveShadow>
+        <planeGeometry args={[4.2, 70]} />
+        <meshStandardMaterial color="#5a4a38" roughness={1} />
+      </mesh>
+      {ZONES.map((zone) => {
+        const look = ZONE_LOOK[zone.id]!;
+        const midZ = (zone.minZ + zone.maxZ) / 2;
+        const depth = zone.maxZ - zone.minZ;
+        const width = zone.maxX - zone.minX;
+        return (
+          <group key={zone.id}>
+            <mesh
+              rotation={[-Math.PI / 2, 0, 0]}
+              position={[0, 0.02, midZ]}
+              receiveShadow
+            >
+              <planeGeometry args={[width, depth]} />
+              <meshStandardMaterial color={look.ground} roughness={0.95} />
+            </mesh>
+            {/* Soft accent strip at zone entry */}
+            <mesh
+              rotation={[-Math.PI / 2, 0, 0]}
+              position={[0, 0.04, zone.minZ + 0.6]}
+              receiveShadow
+            >
+              <planeGeometry args={[width, 1.2]} />
+              <meshStandardMaterial
+                color={look.accent}
+                roughness={0.8}
+                emissive={look.accent}
+                emissiveIntensity={0.08}
+              />
+            </mesh>
+            <ZoneDecor zoneId={zone.id} minZ={zone.minZ} maxZ={zone.maxZ} />
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function ZoneDecor({
+  zoneId,
+  minZ,
+  maxZ,
+}: {
+  zoneId: string;
+  minZ: number;
+  maxZ: number;
+}) {
+  const look = ZONE_LOOK[zoneId]!;
+  const props = useMemo(() => {
+    const items: { x: number; z: number; s: number; kind: number }[] = [];
+    for (let i = 0; i < 18; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = side * (12 + hash(i + zoneId.length * 10) * 8);
+      const z = minZ + 2 + hash(i * 3.7 + 2) * (maxZ - minZ - 4);
+      items.push({
+        x,
+        z,
+        s: 0.6 + hash(i * 9.1) * 0.9,
+        kind: Math.floor(hash(i + 4) * 3),
+      });
+    }
+    return items;
+  }, [zoneId, minZ, maxZ]);
+
+  return (
+    <group>
+      {props.map((p, i) => {
+        if (zoneId === "meadow") {
+          return (
+            <group key={i} position={[p.x, 0, p.z]}>
+              <mesh position={[0, p.s * 0.9, 0]} castShadow>
+                <coneGeometry args={[p.s * 0.55, p.s * 1.8, 5]} />
+                <meshStandardMaterial color={look.prop} roughness={0.85} />
+              </mesh>
+              <mesh position={[0, p.s * 0.15, 0]} castShadow>
+                <cylinderGeometry args={[0.12, 0.16, p.s * 0.5, 6]} />
+                <meshStandardMaterial color="#5a3d28" />
+              </mesh>
+            </group>
+          );
+        }
+        if (zoneId === "shore") {
+          return (
+            <mesh
+              key={i}
+              position={[p.x, p.s * 0.25, p.z]}
+              rotation={[0, hash(i) * Math.PI, 0.2]}
+              castShadow
+            >
+              <dodecahedronGeometry args={[p.s * 0.55, 0]} />
+              <meshStandardMaterial color={look.prop} roughness={1} />
+            </mesh>
+          );
+        }
+        // peak spikes
+        return (
+          <mesh key={i} position={[p.x, p.s * 0.7, p.z]} castShadow>
+            <coneGeometry args={[p.s * 0.4, p.s * 1.6, 4]} />
+            <meshStandardMaterial color={look.prop} roughness={0.95} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function EggMesh({
+  color,
+  scale = 1,
+  bob = true,
+  position = [0, 0, 0] as [number, number, number],
+}: {
+  color: string;
+  scale?: number;
+  bob?: boolean;
+  position?: [number, number, number];
+}) {
+  const ref = useRef<Group>(null);
+  useFrame(({ clock }) => {
+    if (!ref.current || !bob) return;
+    ref.current.position.y = position[1] + Math.sin(clock.elapsedTime * 2.4 + position[0]) * 0.08;
+    ref.current.rotation.y = clock.elapsedTime * 0.6;
+  });
+  return (
+    <group ref={ref} position={position} scale={scale}>
+      <mesh castShadow>
+        <sphereGeometry args={[0.42, 14, 14]} />
+        <meshStandardMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={0.22}
+          roughness={0.45}
+        />
+      </mesh>
+      <mesh position={[0, 0.28, 0]} castShadow>
+        <sphereGeometry args={[0.28, 12, 12]} />
+        <meshStandardMaterial color={color} roughness={0.4} />
+      </mesh>
+      {/* Speckles */}
+      <mesh position={[0.18, 0.05, 0.28]}>
+        <sphereGeometry args={[0.07, 8, 8]} />
+        <meshStandardMaterial color="#2a2218" />
+      </mesh>
+      <mesh position={[-0.2, -0.08, 0.25]}>
+        <sphereGeometry args={[0.05, 8, 8]} />
+        <meshStandardMaterial color="#2a2218" />
+      </mesh>
     </group>
   );
 }
@@ -43,54 +216,92 @@ function Base({
   pens,
   color,
   locked,
-  name,
 }: {
   slot: number;
   pens: WorldSnapshot["players"][0]["pens"];
   color: string;
   locked: boolean;
-  name: string;
+  name?: string;
 }) {
   const a = baseAnchor(slot);
   return (
     <group position={[a.x, 0, a.z]}>
-      <mesh position={[0, 0.15, 0]} castShadow receiveShadow>
-        <boxGeometry args={[6.2, 0.3, 5.2]} />
-        <meshStandardMaterial color={locked ? "#5a6e62" : "#3d4f45"} />
+      {/* Platform */}
+      <mesh position={[0, 0.18, -0.4]} castShadow receiveShadow>
+        <boxGeometry args={[7.2, 0.36, 6.4]} />
+        <meshStandardMaterial color={locked ? "#4d6358" : "#2f3f36"} roughness={0.85} />
       </mesh>
-      <mesh position={[0, 1.1, 2.2]} castShadow>
-        <boxGeometry args={[6.2, 2, 0.25]} />
-        <meshStandardMaterial color={color} />
+      {/* Trim */}
+      <mesh position={[0, 0.4, -0.4]} receiveShadow>
+        <boxGeometry args={[7.4, 0.08, 6.6]} />
+        <meshStandardMaterial color={color} roughness={0.7} />
       </mesh>
+      {/* Back wall / banner */}
+      <mesh position={[0, 1.35, 2.55]} castShadow>
+        <boxGeometry args={[7.2, 2.4, 0.35]} />
+        <meshStandardMaterial color={color} roughness={0.65} />
+      </mesh>
+      <mesh position={[0, 2.35, 2.4]}>
+        <boxGeometry args={[3.4, 0.55, 0.2]} />
+        <meshStandardMaterial color="#121a16" />
+      </mesh>
+      {/* Side posts */}
+      {[-3.2, 3.2].map((x) => (
+        <mesh key={x} position={[x, 1.2, 2.55]} castShadow>
+          <boxGeometry args={[0.35, 2.4, 0.35]} />
+          <meshStandardMaterial color="#1d2822" />
+        </mesh>
+      ))}
+      {/* Fence rails */}
+      {[-3.3, 3.3].map((x) => (
+        <group key={`rail-${x}`}>
+          <mesh position={[x, 0.85, -0.3]} castShadow>
+            <boxGeometry args={[0.18, 1.1, 5.8]} />
+            <meshStandardMaterial color="#24302a" />
+          </mesh>
+        </group>
+      ))}
       {pens.map((pen, i) => {
         const col = i % 2;
         const row = Math.floor(i / 2);
-        const px = -1.6 + col * 3.2;
-        const pz = -2.2 - row * 2.4;
+        const px = -1.7 + col * 3.4;
+        const pz = -2.0 - row * 2.5;
         return (
-          <group key={i} position={[px, 0, pz]}>
-            <mesh position={[0, 0.35, 0]} castShadow>
-              <boxGeometry args={[2.2, 0.7, 1.8]} />
-              <meshStandardMaterial color="#2a3530" />
+          <group key={i} position={[px, 0.2, pz]}>
+            <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[2.5, 0.45, 2.1]} />
+              <meshStandardMaterial color="#1c2621" roughness={0.9} />
+            </mesh>
+            {/* Pen rails */}
+            <mesh position={[0, 0.7, 0.95]} castShadow>
+              <boxGeometry args={[2.5, 0.7, 0.12]} />
+              <meshStandardMaterial color="#314038" />
+            </mesh>
+            <mesh position={[-1.2, 0.7, 0]} castShadow>
+              <boxGeometry args={[0.12, 0.7, 2.0]} />
+              <meshStandardMaterial color="#314038" />
+            </mesh>
+            <mesh position={[1.2, 0.7, 0]} castShadow>
+              <boxGeometry args={[0.12, 0.7, 2.0]} />
+              <meshStandardMaterial color="#314038" />
             </mesh>
             {pen.clutch && (
-              <mesh position={[0, 1.1, 0]} castShadow>
-                <sphereGeometry args={[0.45, 16, 16]} />
-                <meshStandardMaterial
-                  color={pen.clutch.color}
-                  emissive={pen.clutch.color}
-                  emissiveIntensity={0.25}
-                />
-              </mesh>
+              <EggMesh color={pen.clutch.color} position={[0, 1.05, 0]} scale={0.95} />
             )}
           </group>
         );
       })}
-      {/* Name plate */}
-      <mesh position={[0, 2.4, 2.2]}>
-        <boxGeometry args={[2.4, 0.35, 0.08]} />
-        <meshStandardMaterial color="#111814" />
+      {/* Tiny name block (visual only; HUD shows name) */}
+      <mesh position={[0, 0.55, 2.75]}>
+        <boxGeometry args={[2.2, 0.25, 0.12]} />
+        <meshStandardMaterial color="#0e1411" />
       </mesh>
+      {locked && (
+        <mesh position={[0, 2.9, 2.2]}>
+          <boxGeometry args={[1.2, 0.35, 0.2]} />
+          <meshStandardMaterial color="#f0b429" emissive="#f0b429" emissiveIntensity={0.35} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -100,27 +311,47 @@ function NestMesh({
   z,
   rarity,
   available,
+  zoneId,
 }: {
   x: number;
   z: number;
   rarity: keyof typeof CLUTCHES;
   available: boolean;
+  zoneId: string;
 }) {
   const def = CLUTCHES[rarity];
+  const look = ZONE_LOOK[zoneId] ?? ZONE_LOOK.meadow!;
   return (
     <group position={[x, 0, z]}>
-      <mesh position={[0, 0.2, 0]} castShadow>
-        <cylinderGeometry args={[1.1, 1.3, 0.4, 10]} />
-        <meshStandardMaterial color="#5a4634" />
+      <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[1.25, 1.55, 0.35, 10]} />
+        <meshStandardMaterial color="#5a4634" roughness={1} />
       </mesh>
-      {available && (
-        <mesh position={[0, 0.85, 0]} castShadow>
-          <sphereGeometry args={[0.55, 16, 16]} />
-          <meshStandardMaterial
-            color={def.color}
-            emissive={def.color}
-            emissiveIntensity={0.35}
-          />
+      <mesh position={[0, 0.42, 0]} castShadow>
+        <torusGeometry args={[0.95, 0.22, 8, 14]} />
+        <meshStandardMaterial color="#6e553f" roughness={0.95} />
+      </mesh>
+      {/* Twigs */}
+      {[0, 1, 2, 3].map((i) => (
+        <mesh
+          key={i}
+          position={[
+            Math.cos((i / 4) * Math.PI * 2) * 0.9,
+            0.55,
+            Math.sin((i / 4) * Math.PI * 2) * 0.9,
+          ]}
+          rotation={[0.4, i, 0.3]}
+          castShadow
+        >
+          <boxGeometry args={[0.12, 0.12, 0.7]} />
+          <meshStandardMaterial color={look.prop} />
+        </mesh>
+      ))}
+      {available && <EggMesh color={def.color} position={[0, 0.95, 0]} scale={1.15} />}
+      {!available && (
+        <mesh position={[0, 0.55, 0]}>
+          <cylinderGeometry args={[0.35, 0.45, 0.15, 8]} />
+          <meshStandardMaterial color="#3a2e24" />
         </mesh>
       )}
     </group>
@@ -137,22 +368,48 @@ function GuardianMesh({
   alert: boolean;
 }) {
   const ref = useRef<Group>(null);
-  useFrame((_, dt) => {
-    if (ref.current) ref.current.rotation.y += dt * (alert ? 4 : 1.2);
+  const eyeL = useRef<Mesh>(null);
+  const eyeR = useRef<Mesh>(null);
+  useFrame(({ clock }, dt) => {
+    if (ref.current) {
+      ref.current.rotation.y += dt * (alert ? 3.2 : 0.9);
+      ref.current.position.y = Math.sin(clock.elapsedTime * (alert ? 6 : 2)) * 0.08;
+    }
+    const glow = alert ? 0.8 : 0.15;
+    if (eyeL.current) {
+      (eyeL.current.material as any).emissiveIntensity = glow;
+    }
+    if (eyeR.current) {
+      (eyeR.current.material as any).emissiveIntensity = glow;
+    }
   });
+  const body = alert ? "#c45c26" : "#3d4f45";
   return (
     <group ref={ref} position={[x, 0, z]}>
-      <mesh position={[0, 1.1, 0]} castShadow>
-        <coneGeometry args={[0.7, 2.2, 5]} />
-        <meshStandardMaterial
-          color={alert ? "#c0392b" : "#6c3483"}
-          emissive={alert ? "#c0392b" : "#000000"}
-          emissiveIntensity={alert ? 0.4 : 0}
-        />
+      <mesh position={[0, 1.05, 0]} castShadow>
+        <boxGeometry args={[1.1, 1.5, 1.1]} />
+        <meshStandardMaterial color={body} roughness={0.7} />
       </mesh>
-      <mesh position={[0, 2.3, 0]}>
-        <sphereGeometry args={[0.35, 12, 12]} />
-        <meshStandardMaterial color="#f5e6c8" />
+      <mesh position={[0, 2.05, 0]} castShadow>
+        <boxGeometry args={[0.95, 0.85, 0.95]} />
+        <meshStandardMaterial color="#d9c3a0" roughness={0.6} />
+      </mesh>
+      <mesh ref={eyeL} position={[-0.22, 2.15, 0.48]}>
+        <boxGeometry args={[0.2, 0.2, 0.12]} />
+        <meshStandardMaterial color="#f0b429" emissive="#f0b429" emissiveIntensity={0.2} />
+      </mesh>
+      <mesh ref={eyeR} position={[0.22, 2.15, 0.48]}>
+        <boxGeometry args={[0.2, 0.2, 0.12]} />
+        <meshStandardMaterial color="#f0b429" emissive="#f0b429" emissiveIntensity={0.2} />
+      </mesh>
+      {/* Arms */}
+      <mesh position={[-0.8, 1.2, 0]} rotation={[0, 0, 0.4]} castShadow>
+        <boxGeometry args={[0.35, 1.0, 0.35]} />
+        <meshStandardMaterial color={body} />
+      </mesh>
+      <mesh position={[0.8, 1.2, 0]} rotation={[0, 0, -0.4]} castShadow>
+        <boxGeometry args={[0.35, 1.0, 0.35]} />
+        <meshStandardMaterial color={body} />
       </mesh>
     </group>
   );
@@ -165,6 +422,7 @@ function PlayerMesh({
   color,
   carrying,
   isYou,
+  rarityColor,
 }: {
   x: number;
   z: number;
@@ -172,27 +430,85 @@ function PlayerMesh({
   color: string;
   carrying: boolean;
   isYou: boolean;
+  rarityColor?: string;
 }) {
+  const body = useRef<Group>(null);
+  const legs = useRef<Group>(null);
+  useFrame(({ clock }) => {
+    if (body.current) {
+      body.current.position.y = Math.sin(clock.elapsedTime * 3 + x) * 0.04;
+    }
+    if (legs.current) {
+      const swing = Math.sin(clock.elapsedTime * 8) * 0.15;
+      legs.current.children[0]!.rotation.x = swing;
+      legs.current.children[1]!.rotation.x = -swing;
+    }
+  });
   return (
     <group position={[x, 0, z]} rotation={[0, rotY, 0]}>
-      <mesh position={[0, 0.9, 0]} castShadow>
-        <capsuleGeometry args={[0.35, 0.9, 4, 8]} />
-        <meshStandardMaterial
-          color={color}
-          emissive={isYou ? color : "#000000"}
-          emissiveIntensity={isYou ? 0.2 : 0}
-        />
-      </mesh>
-      <mesh position={[0, 1.85, 0]} castShadow>
-        <sphereGeometry args={[0.32, 12, 12]} />
-        <meshStandardMaterial color="#f0e6d8" />
-      </mesh>
-      {carrying && (
-        <mesh position={[0.45, 1.35, 0.2]} castShadow>
-          <sphereGeometry args={[0.28, 12, 12]} />
-          <meshStandardMaterial color="#e8c07a" emissive="#e8c07a" emissiveIntensity={0.3} />
+      <group ref={body}>
+        {/* Torso */}
+        <mesh position={[0, 1.15, 0]} castShadow>
+          <boxGeometry args={[0.85, 1.0, 0.55]} />
+          <meshStandardMaterial
+            color={color}
+            emissive={isYou ? color : "#000000"}
+            emissiveIntensity={isYou ? 0.18 : 0}
+            roughness={0.65}
+          />
         </mesh>
-      )}
+        {/* Head */}
+        <mesh position={[0, 1.95, 0]} castShadow>
+          <boxGeometry args={[0.7, 0.7, 0.7]} />
+          <meshStandardMaterial color="#f0e2cf" roughness={0.55} />
+        </mesh>
+        {/* Face accents */}
+        <mesh position={[-0.16, 2.0, 0.36]}>
+          <boxGeometry args={[0.12, 0.12, 0.08]} />
+          <meshStandardMaterial color="#1a2421" />
+        </mesh>
+        <mesh position={[0.16, 2.0, 0.36]}>
+          <boxGeometry args={[0.12, 0.12, 0.08]} />
+          <meshStandardMaterial color="#1a2421" />
+        </mesh>
+        {/* Arms */}
+        <mesh position={[-0.6, 1.15, 0]} castShadow>
+          <boxGeometry args={[0.28, 0.85, 0.28]} />
+          <meshStandardMaterial color={color} />
+        </mesh>
+        <mesh
+          position={[0.65, carrying ? 1.45 : 1.15, carrying ? 0.25 : 0]}
+          rotation={carrying ? [-0.6, 0, 0] : [0, 0, 0]}
+          castShadow
+        >
+          <boxGeometry args={[0.28, 0.85, 0.28]} />
+          <meshStandardMaterial color={color} />
+        </mesh>
+        {carrying && (
+          <EggMesh
+            color={rarityColor ?? "#e8c07a"}
+            position={[0.7, 1.85, 0.45]}
+            scale={0.7}
+            bob
+          />
+        )}
+        {isYou && (
+          <mesh position={[0, 2.55, 0]}>
+            <coneGeometry args={[0.18, 0.28, 3]} />
+            <meshStandardMaterial color="#f0b429" emissive="#f0b429" emissiveIntensity={0.4} />
+          </mesh>
+        )}
+      </group>
+      <group ref={legs}>
+        <mesh position={[-0.22, 0.4, 0]} castShadow>
+          <boxGeometry args={[0.28, 0.75, 0.32]} />
+          <meshStandardMaterial color="#24302a" />
+        </mesh>
+        <mesh position={[0.22, 0.4, 0]} castShadow>
+          <boxGeometry args={[0.28, 0.75, 0.32]} />
+          <meshStandardMaterial color="#24302a" />
+        </mesh>
+      </group>
     </group>
   );
 }
@@ -202,19 +518,34 @@ function TrainerPad() {
   const ref = useRef<Group>(null);
   useFrame(({ clock }) => {
     if (ref.current) {
-      ref.current.position.y = 0.05 + Math.sin(clock.elapsedTime * 2) * 0.05;
+      ref.current.rotation.y = clock.elapsedTime * 0.4;
+      ref.current.position.y = 0.08 + Math.sin(clock.elapsedTime * 2.2) * 0.06;
     }
   });
   return (
-    <group ref={ref} position={[p.x, 0, p.z]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[2.4, 24]} />
-        <meshStandardMaterial color="#c45c26" />
+    <group position={[p.x, 0, p.z]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} receiveShadow>
+        <circleGeometry args={[2.8, 28]} />
+        <meshStandardMaterial color="#8a3f1c" roughness={0.8} />
       </mesh>
-      <mesh position={[0, 0.4, 0]}>
-        <torusGeometry args={[1.5, 0.08, 8, 32]} />
-        <meshStandardMaterial color="#f2cc8f" emissive="#c45c26" emissiveIntensity={0.3} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
+        <ringGeometry args={[1.7, 2.35, 28]} />
+        <meshStandardMaterial
+          color="#f0b429"
+          emissive="#c45c26"
+          emissiveIntensity={0.25}
+        />
       </mesh>
+      <group ref={ref}>
+        <mesh position={[0, 0.55, 0]}>
+          <torusGeometry args={[1.35, 0.1, 10, 36]} />
+          <meshStandardMaterial color="#f2cc8f" emissive="#c45c26" emissiveIntensity={0.35} />
+        </mesh>
+        <mesh position={[0, 0.9, 0]} castShadow>
+          <boxGeometry args={[0.7, 0.7, 0.7]} />
+          <meshStandardMaterial color="#c45c26" metalness={0.2} roughness={0.4} />
+        </mesh>
+      </group>
     </group>
   );
 }
@@ -222,21 +553,53 @@ function TrainerPad() {
 function ZoneGates() {
   return (
     <group>
-      {ZONES.filter((z) => z.mobilityGate > 0).map((zone) => (
-        <mesh
-          key={zone.id}
-          position={[0, 1.2, zone.minZ - 0.4]}
-          rotation={[0, 0, 0]}
+      {ZONES.filter((z) => z.mobilityGate > 0).map((zone) => {
+        const look = ZONE_LOOK[zone.id]!;
+        return (
+          <group key={zone.id} position={[0, 0, zone.minZ - 0.2]}>
+            <mesh position={[-10, 1.4, 0]} castShadow>
+              <boxGeometry args={[1.2, 2.8, 1.2]} />
+              <meshStandardMaterial color={look.prop} />
+            </mesh>
+            <mesh position={[10, 1.4, 0]} castShadow>
+              <boxGeometry args={[1.2, 2.8, 1.2]} />
+              <meshStandardMaterial color={look.prop} />
+            </mesh>
+            <mesh position={[0, 2.6, 0]} castShadow>
+              <boxGeometry args={[21, 0.45, 0.6]} />
+              <meshStandardMaterial
+                color={look.accent}
+                emissive={look.accent}
+                emissiveIntensity={0.15}
+              />
+            </mesh>
+            <Text
+              position={[0, 3.2, 0.4]}
+              fontSize={0.7}
+              color="#f3efe6"
+              anchorX="center"
+              anchorY="middle"
+              outlineWidth={0.04}
+              outlineColor="#1a2421"
+            >
+              {`${zone.name.toUpperCase()} · MOB ${zone.mobilityGate}`}
+            </Text>
+          </group>
+        );
+      })}
+      {/* Meadow entrance sign */}
+      <group position={[0, 0, ZONES[0]!.minZ - 0.2]}>
+        <Text
+          position={[0, 2.4, 0.4]}
+          fontSize={0.65}
+          color="#f3efe6"
+          anchorX="center"
+          outlineWidth={0.035}
+          outlineColor="#1a2421"
         >
-          <boxGeometry args={[44, 2.4, 0.25]} />
-          <meshStandardMaterial
-            color="#1a2421"
-            transparent
-            opacity={0.35}
-            wireframe
-          />
-        </mesh>
-      ))}
+          MEADOW · OPEN
+        </Text>
+      </group>
     </group>
   );
 }
@@ -252,17 +615,30 @@ export function GameWorld({
 
   return (
     <>
-      <color attach="background" args={["#87a090"]} />
-      <fog attach="fog" args={["#9bb5a4", 45, 130]} />
-      <ambientLight intensity={0.55} />
+      <color attach="background" args={["#7ea38a"]} />
+      <fog attach="fog" args={["#9bbba0", 55, 140]} />
+      <Sky
+        sunPosition={[40, 28, 20]}
+        turbidity={4}
+        rayleigh={0.6}
+        mieCoefficient={0.01}
+        mieDirectionalG={0.85}
+      />
+      <ambientLight intensity={0.45} />
+      <hemisphereLight args={["#e8f0c8", "#3a2e22", 0.55]} />
       <directionalLight
         castShadow
-        position={[20, 40, 10]}
-        intensity={1.15}
+        position={[28, 42, 14]}
+        intensity={1.35}
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
+        shadow-camera-far={140}
+        shadow-camera-left={-40}
+        shadow-camera-right={40}
+        shadow-camera-top={50}
+        shadow-camera-bottom={-30}
       />
-      <hemisphereLight args={["#dcead8", "#3a2e22", 0.45]} />
+      <pointLight position={[0, 6, 6]} intensity={0.55} color="#f2cc8f" distance={28} />
 
       <Ground />
       <TrainerPad />
@@ -286,6 +662,7 @@ export function GameWorld({
           z={n.z}
           rarity={n.rarity}
           available={n.available}
+          zoneId={n.zoneId}
         />
       ))}
 
@@ -302,6 +679,7 @@ export function GameWorld({
           color={p.color}
           carrying={Boolean(p.carrying)}
           isYou={p.id === youId}
+          rarityColor={p.carrying ? CLUTCHES[p.carrying.rarity].color : undefined}
         />
       ))}
 

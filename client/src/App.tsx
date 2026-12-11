@@ -12,7 +12,6 @@ const isLocalHost =
     window.location.hostname === "127.0.0.1" ||
     window.location.hostname.endsWith(".local"));
 
-
 type Toast = { id: number; message: string };
 
 export function App() {
@@ -45,7 +44,7 @@ export function App() {
         setStatus(message);
         pushToast(message);
       },
-      onClose: () => setStatus("Disconnected — refresh to rejoin"),
+      onClose: () => setStatus("Disconnected"),
     });
     socketRef.current = socket;
     socket.connect(name || "Runner");
@@ -91,7 +90,10 @@ export function App() {
     [snap, youId],
   );
 
-  const nextUpgrade = MOBILITY_UPGRADES.find((u) => u.level === (me?.mobility ?? 0) + 1);
+  const nextUpgrade = MOBILITY_UPGRADES.find(
+    (u) => u.level === (me?.mobility ?? 0) + 1,
+  );
+  const connected = status === "Connected";
 
   if (!joined) {
     return (
@@ -103,16 +105,21 @@ export function App() {
             setJoined(true);
           }}
         >
-          <h1>Nestlock</h1>
+          <div className="boot-brand">
+            <div className="boot-mark" aria-hidden />
+            <div>
+              <h1>Nestlock</h1>
+              <p className="boot-tag">Steal · Bank · Raid</p>
+            </div>
+          </div>
           <p>
-            Risk a run, bank the clutch, grow your trail boots, raid rival pens.
-            Original multiplayer steal-and-bank — no Roblox assets.
+            Grab a glowing clutch from the wilds, outrun the wardens, and bank it
+            in your pens. Grow trail boots. Raid rivals. Keep Nestlock yours.
           </p>
           {!isLocalHost && !hasConfiguredWsUrl() && (
-            <p style={{ color: "#f0b429" }}>
-              This build has no <code>VITE_WS_URL</code>. Multiplayer needs a
-              separate Node WebSocket server — set that env on Vercel and
-              redeploy. Target would be <code>{wsUrl()}</code>.
+            <p className="boot-warn">
+              No <code>VITE_WS_URL</code> on this build — multiplayer needs a
+              separate game server. Would try <code>{wsUrl()}</code>.
             </p>
           )}
           <label htmlFor="name">Callsign</label>
@@ -134,61 +141,81 @@ export function App() {
     <div className="game-shell">
       <Canvas
         shadows
-        camera={{ position: [0, 28, 18], fov: 50, near: 0.1, far: 200 }}
+        dpr={[1, 1.75]}
+        camera={{ position: [0, 26, 16], fov: 48, near: 0.1, far: 200 }}
+        gl={{ antialias: true }}
       >
         <GameWorld snapshot={snap} youId={youId} />
       </Canvas>
 
       <div className="hud">
+        <div className="hud-brand">
+          <div className="hud-brand-mark" aria-hidden />
+          <strong>Nestlock</strong>
+          <span>
+            <i
+              className={`status-dot ${connected ? "" : "warn"}`}
+              aria-hidden
+            />
+            {status}
+          </span>
+        </div>
+
         <div className="hud-top">
           <div className="hud-panel">
-            <h2>Nestlock · {status}</h2>
-            <div className="stat-row">
-              <span>Cash</span>
-              <strong>${me?.cash ?? 0}</strong>
-            </div>
-            <div className="stat-row">
-              <span>Income</span>
-              <strong>${me?.incomePerSec ?? 0}/s</strong>
-            </div>
-            <div className="stat-row">
-              <span>Mobility</span>
-              <strong>{me?.mobility ?? 0}</strong>
-            </div>
-            <div className="stat-row">
-              <span>Speed</span>
-              <strong>{(me?.speed ?? 0).toFixed(1)}</strong>
-            </div>
-            <div className={`stat-row ${me?.carrying ? "carry" : ""}`}>
-              <span>Carry</span>
-              <strong>
-                {me?.carrying
-                  ? CLUTCHES[me.carrying.rarity].label
-                  : "empty"}
-              </strong>
+            <h2>Runner sheet</h2>
+            <div className="stat-grid">
+              <div className="stat-chip cash">
+                <span>Cash</span>
+                <strong>${me?.cash ?? 0}</strong>
+              </div>
+              <div className="stat-chip good">
+                <span>Income</span>
+                <strong>${me?.incomePerSec ?? 0}/s</strong>
+              </div>
+              <div className="stat-chip">
+                <span>Mobility</span>
+                <strong>{me?.mobility ?? 0}</strong>
+              </div>
+              <div className="stat-chip">
+                <span>Speed</span>
+                <strong>{(me?.speed ?? 0).toFixed(1)}</strong>
+              </div>
+              <div className={`stat-chip carry`} style={{ gridColumn: "1 / -1" }}>
+                <span>Carry</span>
+                <strong>
+                  {me?.carrying
+                    ? CLUTCHES[me.carrying.rarity].label
+                    : "Hands free"}
+                </strong>
+              </div>
             </div>
           </div>
 
           <div className="hud-panel">
             <h2>Your pens</h2>
-            <ul className="pen-list">
+            <div className="pen-grid">
               {(me?.pens ?? []).map((pen, i) => (
-                <li key={i}>
-                  <span>Pen {i + 1}</span>
-                  <span>
-                    {pen.clutch
-                      ? `${pen.clutch.label} · $${pen.clutch.incomePerSec}/s`
-                      : "empty"}
-                  </span>
-                </li>
+                <div
+                  className={`pen-slot ${pen.clutch ? "filled" : ""}`}
+                  key={i}
+                >
+                  <em>Pen {i + 1}</em>
+                  {pen.clutch ? (
+                    <>
+                      <strong>{pen.clutch.label}</strong>
+                      <div className="income">${pen.clutch.incomePerSec}/s</div>
+                    </>
+                  ) : (
+                    <strong>Empty stall</strong>
+                  )}
+                </div>
               ))}
-            </ul>
+            </div>
             {me && me.lockUntil > Date.now() && (
-              <div className="stat-row">
-                <span>Lock</span>
-                <strong>
-                  {Math.max(0, Math.ceil((me.lockUntil - Date.now()) / 1000))}s
-                </strong>
+              <div className="lock-banner">
+                Base locked ·{" "}
+                {Math.max(0, Math.ceil((me.lockUntil - Date.now()) / 1000))}s
               </div>
             )}
           </div>
@@ -204,24 +231,27 @@ export function App() {
 
         <div className="hud-bottom">
           <div className="hints">
-            <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>E</kbd> /
-            <kbd>Space</kbd> grab / deposit / steal · <kbd>F</kbd> buy trail boots
-            on trainer pad · <kbd>L</kbd> lock base 8s.
+            <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>E</kbd> grab /
+            bank / steal · <kbd>F</kbd> trail boots on the clay pad ·{" "}
+            <kbd>L</kbd> lock base.
             {nextUpgrade
               ? ` Next: ${nextUpgrade.label} ($${nextUpgrade.cost}).`
-              : " Trail boots maxed for MVP."}{" "}
+              : " Trail boots maxed."}{" "}
             Zones: Meadow 0 · Shore 1 · Peak 2.
           </div>
           <div className="actions">
-            <button type="button" onClick={() => socketRef.current?.send({ type: "interact" })}>
-              Interact
+            <button
+              type="button"
+              onClick={() => socketRef.current?.send({ type: "interact" })}
+            >
+              Grab / Bank
             </button>
             <button
               type="button"
               className="secondary"
               onClick={() => socketRef.current?.send({ type: "upgrade" })}
             >
-              Upgrade
+              Boots
             </button>
             <button
               type="button"
