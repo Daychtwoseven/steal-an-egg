@@ -196,10 +196,10 @@ export type ServerMessage =
   | { type: "error"; message: string };
 
 export const PLAYER_COLORS = [
-  "#e07a5f",
-  "#3d405b",
-  "#81b29a",
-  "#f2cc8f",
-  "#7eb2dd",
-  "#c77dff",
+  "#3da9fc",
+  "#5ec8ff",
+  "#2f80ed",
+  "#56ccf2",
+  "#4ea8de",
+  "#70d6ff",
 ];
