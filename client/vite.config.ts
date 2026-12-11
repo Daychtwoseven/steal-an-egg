@@ -6,6 +6,8 @@ import { defineConfig } from "vite";
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  // Set VITE_BASE=/steal-an-egg/ for GitHub Pages project site
+  base: process.env.VITE_BASE || "/",
   plugins: [react()],
   resolve: {
     alias: {

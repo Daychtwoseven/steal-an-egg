@@ -35,11 +35,22 @@ Open two browser tabs to verify multiplayer (other players, pen steals, chase/dr
 
 Optional: set `VITE_WS_URL` if the client should talk to a non-default WebSocket URL.
 
-## Deploy (Vercel client + separate game server)
+## Deploy (static client + separate game server)
 
-Vercel hosts the **static Vite client only**. The authoritative WebSocket game server needs a persistent Node host (Railway, Fly.io, Render, a VPS, etc.).
+The Vite client is static hosting. The authoritative WebSocket game server needs a persistent Node host (Railway, Fly.io, Render, a VPS, etc.). Anonymous `*.tmp.now` previews can be region-blocked (e.g. HK edge 403); prefer GitHub Pages or your own Vercel project.
 
-### 1. Client on Vercel
+### 1a. Client on GitHub Pages (recommended free public URL)
+
+Workflow: `.github/workflows/pages.yml` builds with `VITE_BASE=/steal-an-egg/` and deploys on push to `main` / this feature branch.
+
+1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions** (or branch `gh-pages` / root if using the prebuilt branch).
+2. After the workflow (or `gh-pages` push) succeeds, open:  
+   `https://daychtwoseven.github.io/steal-an-egg/`
+3. Optional: set `VITE_WS_URL` as a repository Actions variable so the client targets a hosted game server.
+
+### 1b. Client on Vercel (permanent project)
+
+Needs your `VERCEL_TOKEN` or a dashboard Import — agent anonymous `*.tmp.now` is not a durable/public fix for blocked regions.
 
 ```bash
 npx vercel login
