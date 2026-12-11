@@ -5,9 +5,15 @@ import { WebSocketServer } from "ws";
 import { GameRoom } from "./room.js";
 
 const PORT = Number(process.env.PORT || 2567);
+const HOST = process.env.HOST || "0.0.0.0";
+const corsOrigin = process.env.CORS_ORIGIN || "*";
 
 const app = express();
-app.use(cors());
+app.use(
+  cors({
+    origin: corsOrigin === "*" ? true : corsOrigin.split(",").map((s) => s.trim()),
+  }),
+);
 app.get("/health", (_req, res) => {
   res.json({ ok: true, game: "Nestlock" });
 });
@@ -31,6 +37,6 @@ wss.on("connection", (ws) => {
   }, 400);
 });
 
-server.listen(PORT, () => {
-  console.log(`Nestlock server on http://localhost:${PORT} (ws /ws)`);
+server.listen(PORT, HOST, () => {
+  console.log(`Nestlock server on http://${HOST}:${PORT} (ws /ws)`);
 });

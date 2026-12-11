@@ -35,6 +35,45 @@ Open two browser tabs to verify multiplayer (other players, pen steals, chase/dr
 
 Optional: set `VITE_WS_URL` if the client should talk to a non-default WebSocket URL.
 
+## Deploy (Vercel client + separate game server)
+
+Vercel hosts the **static Vite client only**. The authoritative WebSocket game server needs a persistent Node host (Railway, Fly.io, Render, a VPS, etc.).
+
+### 1. Client on Vercel
+
+```bash
+npx vercel login
+npx vercel link          # select/create project for Daychtwoseven/steal-an-egg
+npx vercel --prod
+```
+
+Or connect the GitHub repo in the Vercel dashboard → Import → root directory `.` (uses `vercel.json`).
+
+**Build-time env (Vercel → Project → Settings → Environment Variables):**
+
+| Name | Example | Notes |
+| --- | --- | --- |
+| `VITE_WS_URL` | `wss://nestlock-server.up.railway.app/ws` | Required for multiplayer in production. Rebuild after changing. |
+
+### 2. Game server (not Vercel)
+
+```bash
+npm install
+npm run build -w shared && npm run build -w server
+npm start
+# listens on 0.0.0.0:$PORT  path /ws  health GET /health
+```
+
+**Server env:**
+
+| Name | Default | Notes |
+| --- | --- | --- |
+| `PORT` | `2567` | Provided automatically on most hosts |
+| `HOST` | `0.0.0.0` | Bind address |
+| `CORS_ORIGIN` | `*` | Set to your Vercel origin in production, e.g. `https://steal-an-egg.vercel.app` |
+
+Dockerfile for the server: `Dockerfile.server`.
+
 ## Controls
 
 | Input | Action |

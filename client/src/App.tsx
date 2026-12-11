@@ -2,9 +2,16 @@ import { Canvas } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorldSnapshot } from "@nestlock/shared";
 import { CLUTCHES, MOBILITY_UPGRADES } from "@nestlock/shared";
-import { NestlockSocket } from "./net";
+import { NestlockSocket, hasConfiguredWsUrl, wsUrl } from "./net";
 import { GameWorld } from "./world/GameWorld";
 import { useKeyboard } from "./useKeyboard";
+
+const isLocalHost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1" ||
+    window.location.hostname.endsWith(".local"));
+
 
 type Toast = { id: number; message: string };
 
@@ -101,6 +108,13 @@ export function App() {
             Risk a run, bank the clutch, grow your trail boots, raid rival pens.
             Original multiplayer steal-and-bank — no Roblox assets.
           </p>
+          {!isLocalHost && !hasConfiguredWsUrl() && (
+            <p style={{ color: "#f0b429" }}>
+              This build has no <code>VITE_WS_URL</code>. Multiplayer needs a
+              separate Node WebSocket server — set that env on Vercel and
+              redeploy. Target would be <code>{wsUrl()}</code>.
+            </p>
+          )}
           <label htmlFor="name">Callsign</label>
           <input
             id="name"

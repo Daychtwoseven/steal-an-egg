@@ -8,10 +8,23 @@ export type NetHandlers = {
   onClose: () => void;
 };
 
-function wsUrl() {
+export function wsUrl() {
+  const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+  if (configured) return configured;
+
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  if (import.meta.env.VITE_WS_URL) return import.meta.env.VITE_WS_URL as string;
-  return `${proto}://${location.hostname}:2567/ws`;
+  const local =
+    location.hostname === "localhost" ||
+    location.hostname === "127.0.0.1" ||
+    location.hostname.endsWith(".local");
+  if (local) return `${proto}://${location.hostname}:2567/ws`;
+
+  // Production builds must set VITE_WS_URL (Vercel cannot host the WS game server).
+  return `${proto}://${location.host}/ws`;
+}
+
+export function hasConfiguredWsUrl() {
+  return Boolean((import.meta.env.VITE_WS_URL as string | undefined)?.trim());
 }
 
 export class NestlockSocket {
