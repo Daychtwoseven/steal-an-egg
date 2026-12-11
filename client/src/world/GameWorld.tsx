@@ -1,7 +1,7 @@
-import { OrbitControls, Sky, Text } from "@react-three/drei";
+import { OrbitControls, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
-import type { Group, Mesh } from "three";
+import { DoubleSide, type Group, type Mesh } from "three";
 import {
   CLUTCHES,
   ZONES,
@@ -615,21 +615,23 @@ export function GameWorld({
 
   return (
     <>
-      <color attach="background" args={["#7ea38a"]} />
-      <fog attach="fog" args={["#9bbba0", 55, 140]} />
-      <Sky
-        sunPosition={[40, 28, 20]}
-        turbidity={4}
-        rayleigh={0.6}
-        mieCoefficient={0.01}
-        mieDirectionalG={0.85}
-      />
-      <ambientLight intensity={0.45} />
-      <hemisphereLight args={["#e8f0c8", "#3a2e22", 0.55]} />
+      <color attach="background" args={["#8eb4d8"]} />
+      <fog attach="fog" args={["#a8c4b0", 48, 125]} />
+      {/* Reliable sky dome (works without fancy sky shaders) */}
+      <mesh scale={[-1, 1, 1]}>
+        <sphereGeometry args={[160, 24, 16]} />
+        <meshBasicMaterial color="#7eb0d8" side={DoubleSide} />
+      </mesh>
+      <mesh position={[0, -2, 40]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[170, 32]} />
+        <meshBasicMaterial color="#6a9080" />
+      </mesh>
+      <ambientLight intensity={0.55} />
+      <hemisphereLight args={["#e8f0c8", "#3a2e22", 0.65]} />
       <directionalLight
         castShadow
         position={[28, 42, 14]}
-        intensity={1.35}
+        intensity={1.45}
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-camera-far={140}
@@ -638,7 +640,7 @@ export function GameWorld({
         shadow-camera-top={50}
         shadow-camera-bottom={-30}
       />
-      <pointLight position={[0, 6, 6]} intensity={0.55} color="#f2cc8f" distance={28} />
+      <pointLight position={[0, 6, 6]} intensity={0.65} color="#f2cc8f" distance={28} />
 
       <Ground />
       <TrainerPad />
