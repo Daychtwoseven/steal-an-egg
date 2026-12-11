@@ -1,0 +1,49 @@
+name: Deploy Nestlock client to GitHub Pages
+
+on:
+  push:
+    branches: [main, cursor/nestlock-3d-mvp-a5c0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w shared && npm run build -w client
+        env:
+          # Project Pages site lives at /steal-an-egg/
+          VITE_BASE: /steal-an-egg/
+      - name: Prepare Pages artifact
+        run: |
+          mkdir -p _site
+          cp -r client/dist/* _site/
+          # SPA fallback for client-side routes
+          cp _site/index.html _site/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
